@@ -23,7 +23,7 @@ TICKET = re.compile(
     # Beads IDs (tasks-orf, tasks-orf.2) only inside parens: TODO(tasks-orf).
     r"|\(\s*[a-z][a-z0-9]*-[a-z0-9]+(?:\.\d+)*\s*\)"
 )
-CODE_SPAN = re.compile(r"`[^`]*`")  # `TODO` in docs is prose, not a task.
+CODE_SPAN = re.compile(r"`[^`]*`")  # A backtick-quoted TODO in docs is prose, not a task.
 HOOK_TOOLS = {"Edit", "Write", "MultiEdit"}
 MSG = "New TODO/FIXME without a ticket ID (#123, PROJ-42, CSCab12345, TODO(tasks-abc), or a URL):"
 
