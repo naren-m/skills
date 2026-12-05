@@ -15,7 +15,9 @@ import re
 import subprocess
 import sys
 
-MARKER = re.compile(r"\b(TODO|FIXME)\b")
+# A TODO is a task only as a comment, or at the start of a line (plain-text notes).
+# Docstrings, strings, and regexes that mention TODO are not tasks.
+MARKER = re.compile(r"(?:^|#|//|/\*|\*|--|<!--|;)\s*(TODO|FIXME)\b")
 TICKET = re.compile(
     r"#\d+|bug/\d+|\b[A-Z][A-Z0-9]+-\d+\b|\bCSC[a-z]{2}\d{5}\b|https?://\S+"
     # Beads IDs (tasks-orf, tasks-orf.2) only inside parens: TODO(tasks-orf).

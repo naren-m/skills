@@ -69,6 +69,12 @@ def test_cursor_archive_guard(tool, tool_input, permission):
         ("# TODO(tasks-orf.2): final token", True),
         ("# TODO re-run this", False),
         ("- `TODO` and `FIXME` comments", True),
+        ('"""Every new TODO or FIXME names a ticket.', True),
+        ('print("File a ticket first, or drop the TODO.")', True),
+        ('MARKER = re.compile(r"\\b(TODO|FIXME)\\b")', True),
+        ("TODO: write the intro", False),
+        ("<!-- TODO add section -->", False),
+        ("/* FIXME */", False),
     ],
 )
 def test_todo_check_requires_ticket_id_on_new_todos(tmp_path, line, passes):
