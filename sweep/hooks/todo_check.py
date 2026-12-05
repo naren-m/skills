@@ -15,13 +15,15 @@ import re
 import subprocess
 import sys
 
-MARKER = re.compile(r"\b(TODO|FIXME)\b")
+# A TODO is a task only as a comment, or at the start of a line (plain-text notes).
+# Docstrings, strings, and regexes that mention TODO are not tasks.
+MARKER = re.compile(r"(?:^|#|//|/\*|\*|--|<!--|;)\s*(TODO|FIXME)\b")
 TICKET = re.compile(
     r"#\d+|bug/\d+|\b[A-Z][A-Z0-9]+-\d+\b|\bCSC[a-z]{2}\d{5}\b|https?://\S+"
     # Beads IDs (tasks-orf, tasks-orf.2) only inside parens: TODO(tasks-orf).
     r"|\(\s*[a-z][a-z0-9]*-[a-z0-9]+(?:\.\d+)*\s*\)"
 )
-CODE_SPAN = re.compile(r"`[^`]*`")  # `TODO` in docs is prose, not a task.
+CODE_SPAN = re.compile(r"`[^`]*`")  # A backtick-quoted TODO in docs is prose, not a task.
 HOOK_TOOLS = {"Edit", "Write", "MultiEdit"}
 MSG = "New TODO/FIXME without a ticket ID (#123, PROJ-42, CSCab12345, TODO(tasks-abc), or a URL):"
 
