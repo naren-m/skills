@@ -135,6 +135,10 @@
     {
       "name": "in-your-own-words",
       "url": "https://github.com/cursor/plugins/tree/main/pstack/skills/in-your-own-words"
+    },
+    {
+      "name": "verify-this",
+      "url": "https://github.com/cursor/plugins/tree/main/cursor-team-kit/skills/verify-this"
     }
   ]
 }
