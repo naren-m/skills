@@ -139,6 +139,10 @@
     {
       "name": "verify-this",
       "url": "https://github.com/cursor/plugins/tree/main/cursor-team-kit/skills/verify-this"
+    },
+    {
+      "name": "bro",
+      "url": "https://github.com/backnotprop/pstack/tree/main/skills/bro"
     }
   ]
 }
