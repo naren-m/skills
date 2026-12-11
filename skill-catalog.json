@@ -147,6 +147,10 @@
     {
       "name": "create-formal-verification-skill",
       "url": "https://github.com/cursor/plugins/tree/main/pstack/skills/create-formal-verification-skill"
+    },
+    {
+      "name": "principle-prove-it-works",
+      "url": "https://github.com/cursor/plugins/tree/main/pstack/skills/principle-prove-it-works"
     }
   ]
 }
