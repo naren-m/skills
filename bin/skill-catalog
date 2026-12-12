@@ -46,7 +46,7 @@ def digest(directory):
     return h.hexdigest()
 
 
-def install(entry, dest, update=False):
+def install(entry, dest, update=False, source_checkout=None):
     name, url = entry["name"], entry["url"]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", name) or name in (".", ".."):
         raise ValueError(f"Invalid skill name: {name}")
@@ -62,9 +62,10 @@ def install(entry, dest, update=False):
     dest.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".skill-catalog-", dir=dest) as tmp:
         tmp = Path(tmp)
-        checkout = tmp / "checkout"
-        subprocess.run(["git", "clone", "--quiet", "--no-checkout", repo, str(checkout)], check=True, timeout=180)
-        subprocess.run(["git", "-C", str(checkout), "checkout", "--quiet", ref], check=True, timeout=180)
+        checkout = source_checkout or tmp / "checkout"
+        if source_checkout is None:
+            subprocess.run(["git", "clone", "--quiet", "--no-checkout", repo, str(checkout)], check=True, timeout=180)
+            subprocess.run(["git", "-C", str(checkout), "checkout", "--quiet", ref], check=True, timeout=180)
         commit = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
         source = checkout / path
         if any((checkout.joinpath(*path.split("/")[:i])).is_symlink() for i in range(1, len(path.split("/")) + 1)):
@@ -104,6 +105,7 @@ def main():
     run.add_argument("names", nargs="*")
     run.add_argument("--dest", type=Path, default=Path(os.environ.get("CODEX_HOME", "~/.codex")).expanduser() / "skills")
     run.add_argument("--update", action="store_true", help="Update unchanged catalog-managed skills")
+    run.add_argument("--source-checkout", type=Path, help="Reuse a clean upstream checkout at the catalog ref")
     args = parser.parse_args()
     try:
         entries = json.loads(args.catalog.read_text())["skills"]
@@ -122,15 +124,32 @@ def main():
         missing = set(args.names) - {e["name"] for e in selected}
         if missing:
             raise ValueError("Not in catalog: " + ", ".join(sorted(missing)))
+        if args.source_checkout:
+            checkout = args.source_checkout.resolve()
+            git = ["git", "-C", str(checkout)]
+            root = subprocess.check_output(git + ["rev-parse", "--show-toplevel"], text=True).strip()
+            origin = subprocess.check_output(git + ["remote", "get-url", "origin"], text=True).strip()
+            head = subprocess.check_output(git + ["rev-parse", "HEAD"], text=True).strip()
+            status = subprocess.check_output(git + ["status", "--porcelain", "--untracked-files=all", "--ignored"], text=True)
+            if Path(root).resolve() != checkout or status:
+                raise ValueError("--source-checkout must be a clean repository root")
+            sources = {parse_url(entry["url"])[:2] for entry in selected}
+            for repo, ref in sources:
+                if origin.removesuffix(".git") != repo.removesuffix(".git"):
+                    raise ValueError(f"--source-checkout origin {origin} does not match {repo}")
+                commit = subprocess.check_output(git + ["rev-parse", "--verify", f"{ref}^{{commit}}"], text=True).strip()
+                if commit != head:
+                    raise ValueError(f"--source-checkout is not at {ref}")
+            args.source_checkout = checkout
         failures = 0
         for entry in selected:
             try:
-                install(entry, args.dest.expanduser(), args.update)
+                install(entry, args.dest.expanduser(), args.update, args.source_checkout)
             except (ValueError, OSError, subprocess.SubprocessError) as exc:
                 print(f"{entry['name']}: {exc}", file=sys.stderr)
                 failures += 1
         return int(failures > 0)
-    except (KeyError, ValueError, OSError, json.JSONDecodeError) as exc:
+    except (KeyError, ValueError, OSError, subprocess.SubprocessError) as exc:
         print(f"catalog: {exc}", file=sys.stderr)
         return 1
 
