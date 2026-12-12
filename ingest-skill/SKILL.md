@@ -5,12 +5,7 @@ description: Use when adding a GitHub skill URL to the personal or work catalog,
 
 # Ingest a skill
 
-Record an upstream skill in one catalog and install it on this host. Run the script. Do not clone a catalog, edit `skill-catalog.json`, or copy skill files yourself.
-
-```sh
-python3 /data/hdd/naren-m-skills/ingest-skill/ingest_skill.py personal 'https://github.com/OWNER/REPO/blob/REF/path/SKILL.md'
-python3 /data/hdd/naren-m-skills/ingest-skill/ingest_skill.py work 'https://github.com/OWNER/REPO/tree/REF/path/to/skill'
-```
+Use one upstream clone for source inspection and installation. Use the ingest script for all catalog changes.
 
 ## Catalogs
 
@@ -19,24 +14,21 @@ python3 /data/hdd/naren-m-skills/ingest-skill/ingest_skill.py work 'https://gith
 | `personal` | `/data/hdd/naren-m-skills` | `https://github.com/naren-m/skills.git` |
 | `work` | `/data/hdd/skills` | `git@github.com:nmudivar_cisco/skills.git` |
 
-A checkout whose origin is a different repository is left alone.
+## Inspect and ask once
 
-## What the script does
-
-1. Accept a `tree` URL of the skill directory, or a `blob` URL whose last segment is `SKILL.md` or `SKILL`. The catalog URL is the directory that contains that file.
-2. Fast-forward `main` when the checkout is clean. Stop when the branch is not `main` or the tree is dirty.
-3. Append the skill name and tree URL to `skill-catalog.json`. The same name and URL is a no-op. The same name with a different URL stops.
-4. Install that one skill with `bin/skill-catalog install --update` into `~/.cursor/skills`. Link `~/.codex/skills` and `~/.agents/skills` at that copy when those paths are missing. The skill is on disk before the push.
-5. Commit `skill-catalog.json` and push. Personal uses the `naren-m` login from `gh`. Work uses the checkout's `origin`.
-
-An install that already has local edits is preserved. Say so, and do not delete it.
-
-Return the script's catalog line and any install errors.
-
-## Example
-
-Work catalog, statechart from cursor/plugins:
+1. Normalize the requested GitHub URL to the skill directory. Accept a `tree` URL of the skill directory or a `blob` URL ending in `SKILL.md` or `SKILL`.
+2. Clone the upstream repo once into a temporary directory using `git clone --no-checkout https://github.com/OWNER/REPO.git`. Check out the requested ref with `git checkout --detach REF` in that clone. Keep the clone until ingestion finishes.
+3. Read the requested skill's `SKILL.md` and linked instructions in the clone. Follow explicit references to other skills in the same source repo and verify each target has a `SKILL.md`. Inspect referenced skills before asking so one prompt includes any further references. Visit each skill path once. Skip candidates already in the selected catalog from the same source. Report unresolved references.
+4. Ask once which candidates to add. Give their GitHub URLs and why each is referenced. Wait for explicit approval before including any candidate. If the user declines or there are no candidates, ingest only the requested skill.
+5. Pass the same checkout, the requested URL, and only the approved URLs to one script invocation. Use the same repo and ref in all URLs. Clean up the temporary directory when done.
 
 ```sh
-python3 /data/hdd/naren-m-skills/ingest-skill/ingest_skill.py work 'https://github.com/cursor/plugins/blob/main/pstack/skills/statechart/SKILL.md'
+python3 /data/hdd/naren-m-skills/ingest-skill/ingest_skill.py personal \
+  --source-checkout "$checkout" \
+  'https://github.com/OWNER/REPO/tree/REF/path/to/requested-skill' \
+  'https://github.com/OWNER/REPO/tree/REF/path/to/approved-skill'
 ```
+
+The script fast-forwards the selected catalog's clean `main` checkout and stops if the origin differs, the worktree is dirty, or a skill name already has a different URL. It adds the selected skills together to `skill-catalog.json`, installs from the existing clone into `~/.cursor/skills`, and links `~/.codex/skills` and `~/.agents/skills` where needed. It preserves locally edited installs. It commits and pushes once. Personal uses the `naren-m` login from `gh`. Work uses the checkout's `origin`.
+
+Return the catalog lines and any install errors.

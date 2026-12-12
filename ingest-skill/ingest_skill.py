@@ -111,15 +111,18 @@ def prepare(checkout):
     subprocess.run(["git", "-C", str(checkout), "merge", "--ff-only", "origin/main"], check=True)
 
 
-def add_entry(catalog_path, name, url):
+def add_entries(catalog_path, skills):
     data = json.loads(Path(catalog_path).read_text())
-    for entry in data["skills"]:
-        if entry["name"] == name:
-            if entry["url"] == url:
-                return
+    existing = {entry["name"]: entry["url"] for entry in data["skills"]}
+    original_count = len(existing)
+    for url, name in skills:
+        if name in existing and existing[name] != url:
             raise ValueError(f"{name} is already in the catalog with a different URL")
-    data["skills"].append({"name": name, "url": url})
-    Path(catalog_path).write_text(json.dumps(data, indent=2) + "\n")
+        if name not in existing:
+            data["skills"].append({"name": name, "url": url})
+            existing[name] = url
+    if len(existing) != original_count:
+        Path(catalog_path).write_text(json.dumps(data, indent=2) + "\n")
 
 
 def github_token(user):
@@ -162,9 +165,11 @@ def publish(checkout, message, extra_env=None, push_token=None, push_remote=None
     return "pushed"
 
 
-def install_host(checkout, name, dests):
+def install_host(checkout, name, dests, source_checkout=None):
     """Install into the first directory, then link the others at that copy."""
     script = Path(checkout) / "bin" / "skill-catalog"
+    if source_checkout:
+        script = Path(__file__).resolve().parents[1] / "bin" / "skill-catalog"
     dests = [Path(dest) for dest in dests]
     primary = dests[0]
     cmd = [
@@ -177,6 +182,8 @@ def install_host(checkout, name, dests):
         "--dest",
         str(primary),
     ]
+    if source_checkout:
+        cmd.extend(["--source-checkout", str(source_checkout)])
     result = subprocess.run(cmd, text=True, capture_output=True)
     if result.returncode != 0:
         return [(primary, (result.stderr or result.stdout).strip())]
@@ -198,22 +205,29 @@ def install_host(checkout, name, dests):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("catalog", choices=("personal", "work"))
-    parser.add_argument("url")
+    parser.add_argument("urls", nargs="+")
+    parser.add_argument("--source-checkout", type=Path, help="Reuse the upstream checkout used to review these skills")
     parser.add_argument("--no-push", action="store_true")
     parser.add_argument("--no-install", action="store_true")
     args = parser.parse_args(argv)
-    url, name = skill_url(args.url)
+    skills = list(dict.fromkeys(skill_url(url) for url in args.urls))
+    if len(skills) > 1 and not args.source_checkout:
+        parser.error("multiple skill URLs require --source-checkout")
+    if args.source_checkout and len({tuple(url.split("/", 7)[3:7]) for url, _ in skills}) > 1:
+        parser.error("all skill URLs must use the same repository and ref")
     spec = catalog(args.catalog)
     ensure_checkout(spec)
     prepare(spec.checkout)
-    add_entry(spec.checkout / "skill-catalog.json", name, url)
+    add_entries(spec.checkout / "skill-catalog.json", skills)
     failed = []
     if not args.no_install:
-        failed = install_host(spec.checkout, name, HOST_DESTS)
-        for dest, err in failed:
-            print(f"{name}: {dest}: {err}", file=sys.stderr)
-        if not failed:
-            print(f"installed {name} at {HOST_DESTS[0] / name}")
+        for _, name in skills:
+            errors = install_host(spec.checkout, name, HOST_DESTS, args.source_checkout)
+            for dest, err in errors:
+                print(f"{name}: {dest}: {err}", file=sys.stderr)
+            failed.extend(errors)
+            if not errors:
+                print(f"installed {name} at {HOST_DESTS[0] / name}")
     if args.no_push:
         published = "skipped"
     else:
@@ -222,14 +236,17 @@ def main(argv=None):
         if args.catalog == "personal":
             push_token = github_token("naren-m")
             push_remote = "https://github.com/naren-m/skills.git"
+        names = ", ".join(name for _, name in skills)
+        urls = "\n".join(url for url, _ in skills)
         published = publish(
             spec.checkout,
-            f"Catalog {name}.\n\nRecord {url} in the {args.catalog} skill catalog.",
+            f"Catalog {names}.\n\nRecord these sources in the {args.catalog} skill catalog.\n\n{urls}",
             extra_env,
             push_token,
             push_remote,
         )
-    print(f"{args.catalog} {spec.checkout} {name} {published}")
+    for _, name in skills:
+        print(f"{args.catalog} {spec.checkout} {name} {published}")
     return int(bool(failed))
 
 

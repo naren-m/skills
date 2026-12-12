@@ -106,11 +106,12 @@ def test_add_entry_is_idempotent_and_refuses_a_different_url(tmp_path):
     catalog_path = tmp_path / "skill-catalog.json"
     catalog_path.write_text('{"skills": []}\n')
     url = "https://github.com/cursor/plugins/tree/main/pstack/skills/statechart"
-    ingest.add_entry(catalog_path, "statechart", url)
-    ingest.add_entry(catalog_path, "statechart", url)
+    ingest.add_entries(catalog_path, [(url, "statechart")])
+    ingest.add_entries(catalog_path, [(url, "statechart")])
     assert json.loads(catalog_path.read_text())["skills"] == [{"name": "statechart", "url": url}]
     with pytest.raises(ValueError, match="statechart"):
-        ingest.add_entry(catalog_path, "statechart", url + "-other")
+        ingest.add_entries(catalog_path, [(url + "-new", "new"), (url + "-other", "statechart")])
+    assert json.loads(catalog_path.read_text())["skills"] == [{"name": "statechart", "url": url}]
 
 
 def test_install_clones_once_and_links_the_other_dirs(tmp_path, monkeypatch):
@@ -227,3 +228,44 @@ def test_publish_uses_the_given_remote_header(tmp_path, monkeypatch):
     assert env["GH_TOKEN"] == "secret"
     assert cmd[3:5] == ["-c", "credential.helper="]
     assert cmd[-2:] == ["https://github.com/naren-m/skills.git", "HEAD:main"]
+
+
+def test_ingest_approved_batch_from_one_checkout(tmp_path, monkeypatch):
+    source = tmp_path / "source"
+    source.mkdir()
+    _git(source, "init", "-q", "-b", "main")
+    _git(source, "config", "user.email", "test@example.com")
+    _git(source, "config", "user.name", "test")
+    for name in ("requested", "approved", "declined"):
+        skill = source / "skills" / name
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").write_text(name)
+    _git(source, "add", "skills")
+    _git(source, "commit", "-qm", "Add skills")
+    clone = tmp_path / "clone"
+    _git(source, "clone", "-q", str(source), str(clone))
+    _git(clone, "remote", "set-url", "origin", "https://github.com/example/skills.git")
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+
+    checkout = tmp_path / "catalog"
+    checkout.mkdir()
+    catalog_file = checkout / "skill-catalog.json"
+    catalog_file.write_text('{"skills": []}\n')
+    monkeypatch.setattr(ingest, "catalog", lambda name: ingest.Catalog(name, checkout, "", ""))
+    monkeypatch.setattr(ingest, "ensure_checkout", lambda spec: None)
+    monkeypatch.setattr(ingest, "prepare", lambda checkout: None)
+    dest = tmp_path / "cursor"
+    monkeypatch.setattr(ingest, "HOST_DESTS", [dest, tmp_path / "codex"])
+    published = []
+    monkeypatch.setattr(ingest, "publish", lambda *args: published.append(args) or "pushed")
+
+    prefix = "https://github.com/example/skills/tree/main/skills"
+    assert ingest.main(["work", "--source-checkout", str(clone), f"{prefix}/requested", f"{prefix}/approved"]) == 0
+
+    assert len(published) == 1
+    assert [entry["name"] for entry in json.loads(catalog_file.read_text())["skills"]] == ["requested", "approved"]
+    commit = subprocess.check_output(["git", "-C", str(clone), "rev-parse", "HEAD"], text=True).strip()
+    for name in ("requested", "approved"):
+        assert (dest / name / "SKILL.md").read_text() == name
+        assert json.loads((dest / name / ".skill-catalog-source.json").read_text())["commit"] == commit
+    assert not (dest / "declined").exists()
